@@ -4,6 +4,8 @@
 ![Platform](https://img.shields.io/badge/Platform-Chrome%20|%20Edge-green.svg)
 ![License](https://img.shields.io/badge/License-MIT-orange.svg)
 
+
+## Make Comment Great Again
 一个专为 Bilibili 网页端设计的浏览器扩展，致力于提升你的评论区冲浪体验。它不仅能帮你**精准过滤和标记引战/低质量评论**，还提供了一个**功能强大的本地评论收藏夹**。
 
 ## ✨ 核心功能
