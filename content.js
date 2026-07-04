@@ -161,10 +161,12 @@ function getAllUserInfoNodes() {
 }
 
 function scanForBadUsers() {
-    chrome.storage.local.get(['badUsers', 'hardcoreMode', 'blockThreshold'], (result) => {
+    // 🌟 增加读取 'blockedTags'
+    chrome.storage.local.get(['badUsers', 'hardcoreMode', 'blockThreshold', 'blockedTags'], (result) => {
         const badUsers = result.badUsers || {};
         const hardcoreMode = result.hardcoreMode || false;
         const blockThreshold = result.blockThreshold || 1;
+        const blockedTags = result.blockedTags || [];
 
         getAllUserInfoNodes().forEach(userInfoNode => {
             if (!userInfoNode.shadowRoot) return;
@@ -195,37 +197,58 @@ function scanForBadUsers() {
                 const uid = match[1];
                 const userData = badUsers[uid];
 
-                if (userData && userData.count > 0) {
-                    if (hardcoreMode && userData.count >= blockThreshold) {
-                        if (commentBoxToHide) commentBoxToHide.style.display = 'none';
+                // 🌟 判断条件放宽：有踩数记录 OR 有标签记录，都要进入判定流程
+                if (userData && (userData.count > 0 || (userData.tags && userData.tags.length > 0))) {
+
+                    let shouldBlock = false;
+                    let blockReason = "";
+
+                    // 🎯 判断 1：是否触发了标签屏蔽？(优先级最高，只要包含设定的屏蔽标签，直接无视开关直接屏蔽)
+                    if (userData.tags && userData.tags.some(tag => blockedTags.includes(tag))) {
+                        shouldBlock = true;
+                        blockReason = "触发标签屏蔽";
+                    }
+                    // 🎯 判断 2：是否触发了硬核踩数屏蔽？
+                    else if (hardcoreMode && userData.count >= blockThreshold) {
+                        shouldBlock = true;
+                        blockReason = "触发踩数阈值屏蔽";
+                    }
+
+                    if (shouldBlock) {
+                        if (commentBoxToHide) {
+                            commentBoxToHide.style.display = 'none';
+                            // 可选：在控制台悄悄打印一句谁被屏蔽了，方便你自己调试
+                            // console.log(`[B站助手] 已隐藏UID: ${uid}, 原因: ${blockReason}`);
+                        }
                     } else {
+                        // 如果没被硬核屏蔽，就照常显示红点（前提是 count > 0 才显示踩的红点）
                         if (commentBoxToHide) commentBoxToHide.style.display = '';
 
-                        const redDot = document.createElement('span');
-                        redDot.className = 'bili-bad-user-dot';
-                        redDot.innerText = ' 🔴';
-                        redDot.style.cssText = 'font-size: 10px; cursor: pointer; margin-left: 4px; vertical-align: super; color: red; user-select: none;';
+                        if (userData.count > 0) {
+                            const redDot = document.createElement('span');
+                            redDot.className = 'bili-bad-user-dot';
+                            redDot.innerText = ' 🔴';
+                            redDot.style.cssText = 'font-size: 10px; cursor: pointer; margin-left: 4px; vertical-align: super; color: red; user-select: none;';
 
-                        // 🌟 构建悬浮提示内容
-                        let tagsText = (userData.tags && userData.tags.length > 0) ? `标签: [${userData.tags.join('] [')}]\n` : '';
-                        const recentHistory = userData.history.slice(-3).reverse();
+                            let tagsText = (userData.tags && userData.tags.length > 0) ? `标签: [${userData.tags.join('] [')}]\n` : '';
+                            const recentHistory = userData.history.slice(-3).reverse();
 
-                        // 🌟 修改点：调整了这里的拼接顺序，把 tagsText 放到了踩数提示的下面
-                        let titleText = `已被踩 ${userData.count} 次 (达到 ${blockThreshold} 次触发隐藏)\n${tagsText}-- 最近增加 --\n`;
+                            let titleText = `已被踩 ${userData.count} 次 (达到 ${blockThreshold} 次触发隐藏)\n${tagsText}-- 最近增加 --\n`;
 
-                        recentHistory.forEach(item => {
-                            const t = typeof item === 'string' ? item : item.text;
-                            const timeStr = typeof item === 'string' ? '' : (item.time ? `[${item.time}] ` : '');
-                            titleText += `• ${timeStr}${t}\n`;
-                        });
-                        titleText += `\n(点击红点进行管理)`;
-                        redDot.title = titleText;
+                            recentHistory.forEach(item => {
+                                const t = typeof item === 'string' ? item : item.text;
+                                const timeStr = typeof item === 'string' ? '' : (item.time ? `[${item.time}] ` : '');
+                                titleText += `• ${timeStr}${t}\n`;
+                            });
+                            titleText += `\n(点击红点进行管理)`;
+                            redDot.title = titleText;
 
-                        redDot.addEventListener('click', (e) => {
-                            e.preventDefault(); e.stopPropagation();
-                            showPageManageModal(uid, userData.username);
-                        });
-                        nameEl.appendChild(redDot);
+                            redDot.addEventListener('click', (e) => {
+                                e.preventDefault(); e.stopPropagation();
+                                showPageManageModal(uid, userData.username);
+                            });
+                            nameEl.appendChild(redDot);
+                        }
                     }
                 } else {
                     if (commentBoxToHide) commentBoxToHide.style.display = '';
@@ -264,11 +287,10 @@ function showPageManageModal(uid, username) {
             const realIndex = userData.history.length - 1 - index;
             const text = typeof msgObj === 'string' ? msgObj : (msgObj.text || '无内容');
             const url = typeof msgObj === 'string' ? '#' : (msgObj.url || '#');
-            const time = typeof msgObj === 'string' ? '' : (msgObj.time || ''); // 🌟 新增：提取时间
+            const time = typeof msgObj === 'string' ? '' : (msgObj.time || '');
 
             let linkHtml = (url !== '#' && url !== undefined) ? `<a href="${url}" target="_blank" style="margin-right: 15px; color: #00a1d6; text-decoration: none; font-size: 13px; font-weight: bold;">▶ 定位</a>` : '';
 
-            // 🌟 修改：调整布局，把时间单独放在文字的下一行，显示为淡灰色
             listHtml += `
                 <div style="margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px dashed #eee;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
@@ -298,68 +320,92 @@ function showPageManageModal(uid, username) {
         `;
         document.body.appendChild(modal);
 
-        document.getElementById('close-page-modal-btn').addEventListener('click', () => modal.remove());
-        modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+        // ================= 🌟 终极方案：手写纯 DOM 二次确认弹窗 (无视沙盒) =================
+        function customConfirm(message) {
+            return new Promise((resolve) => {
+                const overlay = document.createElement('div');
+                overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.4); z-index: 100000000; display: flex; justify-content: center; align-items: center;';
 
-        modal.querySelectorAll('.page-del-tag-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const tIdx = parseInt(e.target.getAttribute('data-idx'));
+                const box = document.createElement('div');
+                box.style.cssText = 'background: white; padding: 20px; border-radius: 8px; width: 280px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.2); font-family: sans-serif;';
+                box.innerHTML = `
+                    <div style="font-size: 15px; color: #333; margin-bottom: 20px; font-weight: bold;">${message}</div>
+                    <div style="display: flex; justify-content: center; gap: 15px;">
+                        <button id="custom-cancel" style="padding: 6px 20px; border: 1px solid #ccc; border-radius: 4px; background: #fff; color: #333; cursor: pointer;">取消</button>
+                        <button id="custom-ok" style="padding: 6px 20px; border: none; border-radius: 4px; background: #ff4757; color: white; cursor: pointer;">确定</button>
+                    </div>
+                `;
+                overlay.appendChild(box);
+                document.body.appendChild(overlay);
+
+                box.querySelector('#custom-cancel').addEventListener('click', () => {
+                    document.body.removeChild(overlay);
+                    resolve(false);
+                });
+                box.querySelector('#custom-ok').addEventListener('click', () => {
+                    document.body.removeChild(overlay);
+                    resolve(true);
+                });
+            });
+        }
+
+        // ================= 🌟 注意：这里加了 async =================
+        modal.addEventListener('click', async (e) => {
+            if (e.target === modal || e.target.closest('#close-page-modal-btn')) {
+                modal.remove();
+                return;
+            }
+
+            const delTagBtn = e.target.closest('.page-del-tag-btn');
+            if (delTagBtn) {
+                const tIdx = parseInt(delTagBtn.getAttribute('data-idx'));
                 chrome.storage.local.get(['badUsers'], (res) => {
                     let users = res.badUsers || {};
                     if (users[uid]) {
                         users[uid].tags.splice(tIdx, 1);
-                        chrome.storage.local.set({ badUsers: users }, () => { showPageManageModal(uid, username); scanForBadUsers(); });
+                        chrome.storage.local.set({ badUsers: users }, () => {
+                            showPageManageModal(uid, username);
+                            scanForBadUsers();
+                        });
                     }
                 });
-            });
-        });
-
-        const tagInput = document.getElementById('page-new-tag-input');
-        tagInput.addEventListener('focus', () => tagInput.style.borderColor = '#ff4757');
-        tagInput.addEventListener('blur', () => tagInput.style.borderColor = '#ccc');
-        tagInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                let val = tagInput.value.trim();
-                if (val) {
-                    chrome.storage.local.get(['badUsers'], (res) => {
-                        let users = res.badUsers || {};
-                        if (users[uid]) {
-                            users[uid].tags = users[uid].tags || [];
-                            if (!users[uid].tags.includes(val)) {
-                                users[uid].tags.push(val);
-                                chrome.storage.local.set({ badUsers: users }, () => { showPageManageModal(uid, username); scanForBadUsers(); });
-                            }
-                        }
-                    });
-                }
+                return;
             }
-        });
 
-        // 🌟 删除单条记录时的二次确认
-        modal.querySelectorAll('.page-del-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                // 新增弹窗拦截
-                if (!confirm('确定要删除这条记录吗？')) return;
+            // 3. 点击单条记录的删除按钮
+            const delBtn = e.target.closest('.page-del-btn');
+            if (delBtn) {
+                const idx = parseInt(delBtn.getAttribute('data-idx'));
 
-                const idx = parseInt(e.target.getAttribute('data-idx'));
+                // 🎯 核心修复：使用 await 等待我们自定义的纯 DOM 弹窗返回结果
+                const isConfirmed = await customConfirm('确定要删除这条引战记录吗？');
+                if (!isConfirmed) return;
+
                 chrome.storage.local.get(['badUsers'], (res) => {
                     let badUsers = res.badUsers || {};
                     if (badUsers[uid]) {
                         badUsers[uid].history.splice(idx, 1);
                         badUsers[uid].count -= 1;
-                        if (badUsers[uid].count <= 0) { delete badUsers[uid]; modal.remove(); }
+                        if (badUsers[uid].count <= 0) {
+                            delete badUsers[uid];
+                            modal.remove();
+                        }
                         chrome.storage.local.set({ badUsers: badUsers }, () => {
                             if (badUsers[uid]) showPageManageModal(uid, badUsers[uid].username);
                             scanForBadUsers();
                         });
                     }
                 });
-            });
-        });
+                return;
+            }
 
-        // （一键清空并释放 原本自带 confirm 拦截，无需修改）
-        document.getElementById('page-clear-all-btn').addEventListener('click', () => {
-            if (confirm(`确定要清空并释放【${username}】吗？`)) {
+            // 4. 点击一键清空并释放按钮
+            const clearBtn = e.target.closest('#page-clear-all-btn');
+            if (clearBtn) {
+                // 🎯 核心修复：同样使用自定义弹窗
+                const isConfirmed = await customConfirm(`确定要清空并释放【${username}】吗？`);
+                if (!isConfirmed) return;
+
                 chrome.storage.local.get(['badUsers'], (res) => {
                     let badUsers = res.badUsers || {};
                     delete badUsers[uid];
@@ -369,8 +415,36 @@ function showPageManageModal(uid, username) {
                         scanForBadUsers();
                     });
                 });
+                return;
             }
         });
+
+        // ================= 标签输入框回车事件 =================
+        const tagInput = document.getElementById('page-new-tag-input');
+        if (tagInput) {
+            tagInput.addEventListener('focus', () => tagInput.style.borderColor = '#ff4757');
+            tagInput.addEventListener('blur', () => tagInput.style.borderColor = '#ccc');
+            tagInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    let val = tagInput.value.trim();
+                    if (val) {
+                        chrome.storage.local.get(['badUsers'], (res) => {
+                            let users = res.badUsers || {};
+                            if (users[uid]) {
+                                users[uid].tags = users[uid].tags || [];
+                                if (!users[uid].tags.includes(val)) {
+                                    users[uid].tags.push(val);
+                                    chrome.storage.local.set({ badUsers: users }, () => {
+                                        showPageManageModal(uid, username);
+                                        scanForBadUsers();
+                                    });
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        }
     });
 }
 

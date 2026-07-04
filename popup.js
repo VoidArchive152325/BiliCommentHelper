@@ -38,18 +38,73 @@ const searchInput = document.getElementById('global-search');
 searchInput.addEventListener('input', () => { renderCollects(); renderBlacklist(); });
 
 // 设置项
+// 设置项
 const hardcoreToggle = document.getElementById('hardcore-toggle');
 const thresholdInput = document.getElementById('threshold-input');
+const blockedTagsContainer = document.getElementById('blocked-tags-container');
+const newBlockedTagInput = document.getElementById('new-blocked-tag-input');
 
-chrome.storage.local.get(['hardcoreMode', 'blockThreshold'], (res) => {
+// 🌟 读取配置，增加 blockedTags
+chrome.storage.local.get(['hardcoreMode', 'blockThreshold', 'blockedTags'], (res) => {
     hardcoreToggle.checked = res.hardcoreMode || false;
     thresholdInput.value = res.blockThreshold || 1;
+    renderBlockedTags(res.blockedTags || []);
 });
+
 hardcoreToggle.addEventListener('change', (e) => { chrome.storage.local.set({ hardcoreMode: e.target.checked }); });
 thresholdInput.addEventListener('change', (e) => {
     let val = parseInt(e.target.value);
     if (isNaN(val) || val < 1) { val = 1; e.target.value = 1; }
     chrome.storage.local.set({ blockThreshold: val });
+});
+
+// 🌟 新增：渲染屏蔽标签列表 (已更新为粉红样式)
+function renderBlockedTags(tags) {
+    blockedTagsContainer.innerHTML = '';
+    if (tags.length === 0) {
+        blockedTagsContainer.innerHTML = '<span style="font-size:12px; color:#999;">暂未设置屏蔽标签</span>';
+        return;
+    }
+    tags.forEach((tag, idx) => {
+        const span = document.createElement('span');
+        // 🎯 换成了粉色背景 #ffe4e6，红色文字 #ff4757，去掉了阴影
+        span.style.cssText = 'background:#ffe4e6; color:#ff4757; padding:3px 10px; border-radius:12px; font-size:12px; display:flex; align-items:center; gap:6px;';
+        span.innerHTML = `${tag} <b class="del-blocked-tag" data-idx="${idx}" style="cursor:pointer; font-weight:normal; font-size:14px; line-height:1;">&times;</b>`;
+        blockedTagsContainer.appendChild(span);
+    });
+
+    // 绑定删除屏蔽标签事件
+    blockedTagsContainer.querySelectorAll('.del-blocked-tag').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const idx = parseInt(e.target.getAttribute('data-idx'));
+            chrome.storage.local.get(['blockedTags'], (res) => {
+                let currentTags = res.blockedTags || [];
+                currentTags.splice(idx, 1);
+                chrome.storage.local.set({ blockedTags: currentTags }, () => renderBlockedTags(currentTags));
+            });
+        });
+    });
+}
+
+// 🌟 新增：输入框回车添加屏蔽标签
+newBlockedTagInput.addEventListener('focus', () => newBlockedTagInput.style.borderColor = '#ff4757');
+newBlockedTagInput.addEventListener('blur', () => newBlockedTagInput.style.borderColor = '#ccc');
+newBlockedTagInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+        const val = newBlockedTagInput.value.trim();
+        if (val) {
+            chrome.storage.local.get(['blockedTags'], (res) => {
+                let currentTags = res.blockedTags || [];
+                if (!currentTags.includes(val)) {
+                    currentTags.push(val);
+                    chrome.storage.local.set({ blockedTags: currentTags }, () => {
+                        renderBlockedTags(currentTags);
+                        newBlockedTagInput.value = '';
+                    });
+                }
+            });
+        }
+    }
 });
 
 // 收藏夹渲染

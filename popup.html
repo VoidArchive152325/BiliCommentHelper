@@ -101,15 +101,8 @@
     <div id="blacklist-tab" class="content"><div id="blacklist-list">加载中...</div></div>
 
     <!-- 🌟 新增设置面板 -->
-    <div id="settings-tab" class="content">
-        <div class="setting-item">
-            <div class="setting-header">
-                <span class="setting-title">⚖️ 屏蔽触发阈值</span>
-                <input type="number" id="threshold-input" class="setting-input" min="1" max="99">
-            </div>
-            <div class="setting-desc">当某人的被踩次数【大于或等于】此数值时，系统才会对其进行硬核屏蔽。</div>
-        </div>
-
+<div id="settings-tab" class="content">
+        
         <div class="setting-item" style="border-color: #ffcccc; background: #fffcfc;">
             <div class="setting-header">
                 <span class="setting-title" style="color: #ff4757;">🔥 开启硬核屏蔽模式</span>
@@ -118,9 +111,27 @@
                     <span class="slider"></span>
                 </label>
             </div>
-            <div class="setting-desc">开启后，达到阈值用户的评论将在网页中被【彻底隐藏】，眼不见心不烦！(仍可在小黑屋中管理和释放)</div>
+            <div class="setting-desc" style="margin-bottom: 12px;">开启后，达到阈值或触发特定标签的用户，其评论将被【彻底隐藏】！</div>
+            
+            <div style="display: flex; align-items: center; justify-content: space-between; background: #fff; padding: 8px 12px; border-radius: 4px; border: 1px solid #ffcccc;">
+                <span style="font-size: 13px; color: #333; font-weight: bold;">触发屏蔽的点踩次数阈值：</span>
+                <input type="number" id="threshold-input" class="setting-input" min="1" max="99" style="width: 50px; padding: 2px 6px;">
+            </div>
         </div>
-<div class="setting-item">
+
+        <div class="setting-item">
+            <div class="setting-header">
+                <span class="setting-title">🚫 按照标签屏蔽</span>
+            </div>
+            <div class="setting-desc" style="margin-bottom: 10px;">若用户被打上了以下任意标签，无论其踩数多少，评论都将被直接隐藏。</div>
+            
+            <div id="blocked-tags-container" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; min-height: 24px;">
+                </div>
+            
+            <input type="text" id="new-blocked-tag-input" placeholder="+ 输入标签名并回车添加" style="width: 100%; box-sizing: border-box; padding: 8px; font-size: 12px; border: 1px dashed #ccc; border-radius: 4px; outline: none; background: #f6f7f8; transition: 0.2s;">
+        </div>
+
+        <div class="setting-item">
             <div class="setting-header">
                 <span class="setting-title">📂 收藏夹管理</span>
                 <button id="enter-edit-mode-btn" style="background: #fff; border: 1px solid #ccc; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; color: #333; transition: 0.2s;">编辑</button>
