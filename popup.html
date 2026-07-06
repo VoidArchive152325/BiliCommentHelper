@@ -125,10 +125,18 @@
             </div>
             <div class="setting-desc" style="margin-bottom: 10px;">若用户被打上了以下任意标签，无论其踩数多少，评论都将被直接隐藏。</div>
             
-            <div id="blocked-tags-container" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; min-height: 24px;">
-                </div>
-            
+            <div id="blocked-tags-container" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; min-height: 24px;"></div>
             <input type="text" id="new-blocked-tag-input" placeholder="+ 输入标签名并回车添加" style="width: 100%; box-sizing: border-box; padding: 8px; font-size: 12px; border: 1px dashed #ccc; border-radius: 4px; outline: none; background: #f6f7f8; transition: 0.2s;">
+        </div>
+
+        <div class="setting-item">
+            <div class="setting-header">
+                <span class="setting-title">📄 评论内容屏蔽 (支持正则)</span>
+            </div>
+            <div class="setting-desc" style="margin-bottom: 10px;">包含特定词汇的评论将被隐藏。以 <code>/</code> 开头和结尾视为正则 (例如: <code>/赌博|博彩/</code>)。</div>
+            
+            <div id="blocked-keywords-container" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; min-height: 24px;"></div>
+            <input type="text" id="new-blocked-keyword-input" placeholder="+ 输入屏蔽词/正则并回车" style="width: 100%; box-sizing: border-box; padding: 8px; font-size: 12px; border: 1px dashed #ccc; border-radius: 4px; outline: none; background: #f6f7f8; transition: 0.2s;">
         </div>
 
         <div class="setting-item">

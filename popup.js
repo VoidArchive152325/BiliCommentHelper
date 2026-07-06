@@ -37,18 +37,20 @@ document.querySelectorAll('.tab').forEach(tab => {
 const searchInput = document.getElementById('global-search');
 searchInput.addEventListener('input', () => { renderCollects(); renderBlacklist(); });
 
-// 设置项
+
 // 设置项
 const hardcoreToggle = document.getElementById('hardcore-toggle');
 const thresholdInput = document.getElementById('threshold-input');
 const blockedTagsContainer = document.getElementById('blocked-tags-container');
 const newBlockedTagInput = document.getElementById('new-blocked-tag-input');
+const blockedKeywordsContainer = document.getElementById('blocked-keywords-container');
+const newBlockedKeywordInput = document.getElementById('new-blocked-keyword-input');
 
-// 🌟 读取配置，增加 blockedTags
-chrome.storage.local.get(['hardcoreMode', 'blockThreshold', 'blockedTags'], (res) => {
+chrome.storage.local.get(['hardcoreMode', 'blockThreshold', 'blockedTags', 'blockedKeywords'], (res) => {
     hardcoreToggle.checked = res.hardcoreMode || false;
     thresholdInput.value = res.blockThreshold || 1;
     renderBlockedTags(res.blockedTags || []);
+    renderBlockedKeywords(res.blockedKeywords || []);
 });
 
 hardcoreToggle.addEventListener('change', (e) => { chrome.storage.local.set({ hardcoreMode: e.target.checked }); });
@@ -576,3 +578,51 @@ document.getElementById('enter-edit-mode-btn').addEventListener('click', () => {
     document.querySelector('.tab[data-target="collect-tab"]').click();
     renderCollects();
 });
+
+// ================= 🌟 屏蔽词与正则渲染引擎 =================
+function renderBlockedKeywords(keywords) {
+    blockedKeywordsContainer.innerHTML = '';
+    if (keywords.length === 0) {
+        blockedKeywordsContainer.innerHTML = '<span style="font-size:12px; color:#999;">暂未设置屏蔽词/正则</span>';
+        return;
+    }
+    keywords.forEach((kw, idx) => {
+        const span = document.createElement('span');
+        span.style.cssText = 'background:#f0f0f0; color:#333; padding:3px 10px; border-radius:12px; font-size:12px; display:flex; align-items:center; gap:6px; border: 1px solid #ddd;';
+        span.innerHTML = `${kw} <b class="del-blocked-keyword" data-idx="${idx}" style="cursor:pointer; font-weight:normal; font-size:14px; line-height:1; color:#ff4757;">&times;</b>`;
+        blockedKeywordsContainer.appendChild(span);
+    });
+
+    blockedKeywordsContainer.querySelectorAll('.del-blocked-keyword').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const idx = parseInt(e.target.getAttribute('data-idx'));
+            chrome.storage.local.get(['blockedKeywords'], (res) => {
+                let currentKws = res.blockedKeywords || [];
+                currentKws.splice(idx, 1);
+                chrome.storage.local.set({ blockedKeywords: currentKws }, () => renderBlockedKeywords(currentKws));
+            });
+        });
+    });
+}
+
+if (newBlockedKeywordInput) {
+    newBlockedKeywordInput.addEventListener('focus', () => newBlockedKeywordInput.style.borderColor = '#00a1d6');
+    newBlockedKeywordInput.addEventListener('blur', () => newBlockedKeywordInput.style.borderColor = '#ccc');
+    newBlockedKeywordInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            const val = newBlockedKeywordInput.value.trim();
+            if (val) {
+                chrome.storage.local.get(['blockedKeywords'], (res) => {
+                    let currentKws = res.blockedKeywords || [];
+                    if (!currentKws.includes(val)) {
+                        currentKws.push(val);
+                        chrome.storage.local.set({ blockedKeywords: currentKws }, () => {
+                            renderBlockedKeywords(currentKws);
+                            newBlockedKeywordInput.value = '';
+                        });
+                    }
+                });
+            }
+        }
+    });
+}

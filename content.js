@@ -161,12 +161,12 @@ function getAllUserInfoNodes() {
 }
 
 function scanForBadUsers() {
-    // 🌟 增加读取 'blockedTags'
-    chrome.storage.local.get(['badUsers', 'hardcoreMode', 'blockThreshold', 'blockedTags'], (result) => {
+    chrome.storage.local.get(['badUsers', 'hardcoreMode', 'blockThreshold', 'blockedTags', 'blockedKeywords'], (result) => {
         const badUsers = result.badUsers || {};
         const hardcoreMode = result.hardcoreMode || false;
         const blockThreshold = result.blockThreshold || 1;
         const blockedTags = result.blockedTags || [];
+        const blockedKeywords = result.blockedKeywords || [];
 
         getAllUserInfoNodes().forEach(userInfoNode => {
             if (!userInfoNode.shadowRoot) return;
@@ -196,69 +196,138 @@ function scanForBadUsers() {
             if (match) {
                 const uid = match[1];
                 const userData = badUsers[uid];
+                let shouldBlock = false;
+                let blockReason = "";
 
-                // 🌟 判断条件放宽：有踩数记录 OR 有标签记录，都要进入判定流程
-                if (userData && (userData.count > 0 || (userData.tags && userData.tags.length > 0))) {
+                // ================= 🎯 第一防线：评论内容屏蔽 (正则/关键词) =================
+                if (blockedKeywords.length > 0 && commentBoxToHide) {
+                    let commentText = "";
 
-                    let shouldBlock = false;
-                    let blockReason = "";
+                    const rootNode = userInfoNode.getRootNode();
+                    if (rootNode) {
+                        const richTextNode = rootNode.querySelector('bili-rich-text');
+                        if (richTextNode && richTextNode.shadowRoot) {
+                            const contentsNode = richTextNode.shadowRoot.querySelector('#contents');
+                            if (contentsNode) commentText = contentsNode.textContent.trim();
+                        }
+                    }
 
-                    // 🎯 判断 1：是否触发了标签屏蔽？(优先级最高，只要包含设定的屏蔽标签，直接无视开关直接屏蔽)
+                    if (commentText) {
+                        // 🌟 核心修复：剔除 B 站系统自带的“回复 @xxx :”前缀，提取纯净的真正正文！
+                        // 解释：匹配以"回复"开头，接着是可选空格、"@"，然后一直匹配到冒号":"为止。
+                        let pureText = commentText.replace(/^回复\s*@[^:]+:\s*/, '');
+
+                        for (let kw of blockedKeywords) {
+                            if (kw.startsWith('/') && kw.endsWith('/') && kw.length > 2) {
+                                try {
+                                    const regexStr = kw.slice(1, -1);
+                                    const regex = new RegExp(regexStr);
+                                    // ⚠️ 注意：这里改为检测 pureText
+                                    if (regex.test(pureText)) {
+                                        shouldBlock = true;
+                                        blockReason = `触发正则: ${kw}`;
+                                        break;
+                                    }
+                                } catch (e) { /* 忽略非法正则 */ }
+                            } else {
+                                // ⚠️ 注意：这里改为检测 pureText
+                                if (pureText.includes(kw)) {
+                                    shouldBlock = true;
+                                    blockReason = `触发屏蔽词: ${kw}`;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ================= 🎯 第二防线：用户身份屏蔽 (标签与踩数) =================
+                if (!shouldBlock && userData && (userData.count > 0 || (userData.tags && userData.tags.length > 0))) {
                     if (userData.tags && userData.tags.some(tag => blockedTags.includes(tag))) {
                         shouldBlock = true;
                         blockReason = "触发标签屏蔽";
-                    }
-                    // 🎯 判断 2：是否触发了硬核踩数屏蔽？
-                    else if (hardcoreMode && userData.count >= blockThreshold) {
+                    } else if (hardcoreMode && userData.count >= blockThreshold) {
                         shouldBlock = true;
                         blockReason = "触发踩数阈值屏蔽";
                     }
+                }
 
-                    if (shouldBlock) {
-                        if (commentBoxToHide) {
-                            commentBoxToHide.style.display = 'none';
-                            // 可选：在控制台悄悄打印一句谁被屏蔽了，方便你自己调试
-                            // console.log(`[B站助手] 已隐藏UID: ${uid}, 原因: ${blockReason}`);
-                        }
-                    } else {
-                        // 如果没被硬核屏蔽，就照常显示红点（前提是 count > 0 才显示踩的红点）
-                        if (commentBoxToHide) commentBoxToHide.style.display = '';
-
-                        if (userData.count > 0) {
-                            const redDot = document.createElement('span');
-                            redDot.className = 'bili-bad-user-dot';
-                            redDot.innerText = ' 🔴';
-                            redDot.style.cssText = 'font-size: 10px; cursor: pointer; margin-left: 4px; vertical-align: super; color: red; user-select: none;';
-
-                            let tagsText = (userData.tags && userData.tags.length > 0) ? `标签: [${userData.tags.join('] [')}]\n` : '';
-                            const recentHistory = userData.history.slice(-3).reverse();
-
-                            let titleText = `已被踩 ${userData.count} 次 (达到 ${blockThreshold} 次触发隐藏)\n${tagsText}-- 最近增加 --\n`;
-
-                            recentHistory.forEach(item => {
-                                const t = typeof item === 'string' ? item : item.text;
-                                const timeStr = typeof item === 'string' ? '' : (item.time ? `[${item.time}] ` : '');
-                                titleText += `• ${timeStr}${t}\n`;
-                            });
-                            titleText += `\n(点击红点进行管理)`;
-                            redDot.title = titleText;
-
-                            redDot.addEventListener('click', (e) => {
-                                e.preventDefault(); e.stopPropagation();
-                                showPageManageModal(uid, userData.username);
-                            });
-                            nameEl.appendChild(redDot);
-                        }
+                // ================= 执行判决 =================
+                if (shouldBlock) {
+                    if (commentBoxToHide) {
+                        commentBoxToHide.style.display = 'none';
                     }
                 } else {
                     if (commentBoxToHide) commentBoxToHide.style.display = '';
+
+                    if (userData && (userData.count > 0 || (userData.tags && userData.tags.length > 0))) {
+                        const redDot = document.createElement('span');
+                        redDot.className = 'bili-bad-user-dot';
+                        redDot.innerText = ' 🔴';
+                        redDot.style.cssText = 'font-size: 10px; cursor: pointer; margin-left: 4px; vertical-align: super; color: red; user-select: none;';
+
+                        let tagsText = (userData.tags && userData.tags.length > 0) ? `标签: [${userData.tags.join('] [')}]\n` : '';
+                        const recentHistory = (userData.history || []).slice(-3).reverse();
+                        let titleText = `已被踩 ${userData.count || 0} 次 (达到 ${blockThreshold} 次触发隐藏)\n${tagsText}-- 最近增加 --\n`;
+
+                        recentHistory.forEach(item => {
+                            const t = typeof item === 'string' ? item : item.text;
+                            const timeStr = typeof item === 'string' ? '' : (item.time ? `[${item.time}] ` : '');
+                            titleText += `• ${timeStr}${t}\n`;
+                        });
+                        titleText += `\n(点击红点进行管理)`;
+                        redDot.title = titleText;
+
+                        redDot.addEventListener('click', (e) => {
+                            e.preventDefault(); e.stopPropagation();
+                            showPageManageModal(uid, userData.username);
+                        });
+                        nameEl.appendChild(redDot);
+                    }
                 }
             }
         });
     });
 }
-setTimeout(scanForBadUsers, 2000);
-setInterval(scanForBadUsers, 2500);
+// ================= 🚀 终极性能优化：MutationObserver 实时拦截 =================
+
+// 1. 防抖函数 (Debounce)：防止用户快速滚动时产生几百次调用卡死浏览器
+function debounce(func, wait) {
+    let timeout;
+    return function () {
+        clearTimeout(timeout);
+        timeout = setTimeout(func, wait);
+    };
+}
+
+// 2. 包装我们的扫描函数，延迟 50 毫秒执行 (足够快以防跳跃，又足够慢以防卡顿)
+const debouncedScan = debounce(scanForBadUsers, 50);
+
+// 3. 创建 DOM 变动观察者 (MutationObserver)
+const commentObserver = new MutationObserver((mutations) => {
+    let hasNewNodes = false;
+    for (let mutation of mutations) {
+        // 如果发现页面上有新的 DOM 节点被插入
+        if (mutation.addedNodes && mutation.addedNodes.length > 0) {
+            hasNewNodes = true;
+            break;
+        }
+    }
+    // 一旦有新节点，立刻拉起扫描
+    if (hasNewNodes) {
+        debouncedScan();
+    }
+});
+
+// 4. 启动全局监听 (监听 body 内部所有子节点和后代节点的变动)
+commentObserver.observe(document.body, {
+    childList: true,
+    subtree: true
+});
+
+// 5. 保留原有的定时器作为“兜底双保险”，但可以把频率调低节约 CPU 性能
+setTimeout(scanForBadUsers, 500);
+setInterval(scanForBadUsers, 4000);
 
 // ================= 3. 网页端小黑屋管理弹窗 UI =================
 function showPageManageModal(uid, username) {
